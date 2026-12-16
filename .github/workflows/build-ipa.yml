@@ -55,8 +55,15 @@ jobs:
       - name: Install build tools
         run: |
           set -euo pipefail
-          brew install cmake meson ninja pkg-config gas-preprocessor openjdk@17 \
+          brew install cmake meson ninja pkg-config openjdk@17 \
               fmt googletest
+          # Homebrew removed the gas-preprocessor formula, but FFmpeg's iOS
+          # build still needs the upstream perl script as an assembler wrapper.
+          curl -fsSL \
+              https://raw.githubusercontent.com/libav/gas-preprocessor/master/gas-preprocessor.pl \
+              -o /tmp/gas-preprocessor.pl
+          sudo install -m 755 /tmp/gas-preprocessor.pl \
+              "$(brew --prefix)/bin/gas-preprocessor.pl"
           # porting/Makefile hardcodes JAVA_HOME=/opt/homebrew/opt/openjdk@17.
           # On Intel runners Homebrew lives in /usr/local, so expose the same
           # path to keep scrcpy-server's build working on both architectures.
