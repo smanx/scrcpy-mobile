@@ -39,10 +39,10 @@ env:
 jobs:
   build:
     name: Archive and package unsigned IPA
-    # The arm64 (macos-15) pool can be heavily queued; the Intel pool is
-    # usually free sooner and this workflow already handles both paths
-    # (see the JAVA_HOME symlink step in "Install build tools").
-    runs-on: macos-15-intel
+    # Use the arm64 pool: Homebrew stopped supporting macOS Intel x86_64 in
+    # September 2026 (no bottles, brew link fails), so Intel runners cannot
+    # install the toolchain reliably.
+    runs-on: macos-15
     timeout-minutes: 180
 
     steps:
@@ -72,13 +72,12 @@ jobs:
             sudo mkdir -p /opt/homebrew/opt
             sudo ln -sfn "$jdk" /opt/homebrew/opt/openjdk@17
           fi
-          # adb-mobile's Makefile requires exactly protoc 28.3. The vendored
-          # Homebrew formula has no Intel bottle, so on macos-15-intel it builds
-          # protobuf from source (incl. ctest) and can hang for over an hour.
-          # Install the official prebuilt binary instead; it is the same 28.3.
+          # adb-mobile's Makefile requires exactly protoc 28.3. Install the
+          # official prebuilt universal binary so the install is fast and
+          # architecture-independent; Homebrew may otherwise ship a newer one.
           brew uninstall --ignore-dependencies protobuf 2>/dev/null || true
           curl -fsSL -o /tmp/protoc.zip \
-              https://github.com/protocolbuffers/protobuf/releases/download/v28.3/protoc-28.3-osx-x86_64.zip
+              https://github.com/protocolbuffers/protobuf/releases/download/v28.3/protoc-28.3-osx-universal_binary.zip
           sudo unzip -oq /tmp/protoc.zip -d "$(brew --prefix)"
           protoc --version
 
