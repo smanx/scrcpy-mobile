@@ -39,7 +39,10 @@ env:
 jobs:
   build:
     name: Archive and package unsigned IPA
-    runs-on: macos-15
+    # The arm64 (macos-15) pool can be heavily queued; the Intel pool is
+    # usually free sooner and this workflow already handles both paths
+    # (see the JAVA_HOME symlink step in "Install build tools").
+    runs-on: macos-15-intel
     timeout-minutes: 180
 
     steps:
