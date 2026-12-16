@@ -118,15 +118,31 @@ jobs:
       - name: Build native libraries
         if: steps.libs-cache.outputs.cache-hit != 'true'
         run: |
-          set -euo pipefail
-          make -C porting adb-mobile libsdl ffmpeg scrcpy scrcpy-server
+          set -uo pipefail
+          if ! make -C porting adb-mobile libsdl ffmpeg scrcpy scrcpy-server 2>&1 | tee /tmp/native-build.log; then
+            {
+              echo "### Native library build failed (last 120 lines)"
+              echo '```'
+              tail -120 /tmp/native-build.log
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
 
       - name: Build unsigned IPA
         env:
           IPA_NAME: Scrcpy-Remote-${{ github.ref_type == 'tag' && github.ref_name || format('run-{0}', github.run_number) }}
         run: |
-          set -euo pipefail
-          bash scripts/build-unsigned-ipa.sh
+          set -uo pipefail
+          if ! bash scripts/build-unsigned-ipa.sh 2>&1 | tee /tmp/ipa-build.log; then
+            {
+              echo "### IPA build failed (last 120 lines)"
+              echo '```'
+              tail -120 /tmp/ipa-build.log
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
 
       - name: Write build summary
         run: |
