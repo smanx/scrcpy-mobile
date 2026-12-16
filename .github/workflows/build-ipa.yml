@@ -119,6 +119,10 @@ jobs:
         if: steps.libs-cache.outputs.cache-hit != 'true'
         run: |
           set -uo pipefail
+          # The vendored lz4/zstd/brotli use cmake_minimum_required(2.8),
+          # which CMake 4.x (shipped by Homebrew) rejects outright. Allow the
+          # old policy level so those sub-projects can still be configured.
+          export CMAKE_POLICY_VERSION_MINIMUM=3.5
           # adb-mobile's make-adb.sh uses $(...) command substitution around
           # git reset commands, which makes bash execute their stdout as a
           # command ("Submodule: command not found") and makes clean resets
@@ -147,8 +151,8 @@ jobs:
             } >> "$GITHUB_STEP_SUMMARY"
             # Emit the error lines as annotations so they are readable from
             # the public annotations API without log-download permissions.
-            grep -iE 'error:|fatal:|No rule to make target|not found|undefined reference|command not found|failed' /tmp/native-build.log \
-              | tail -20 | while IFS= read -r line; do echo "::error::${line}"; done
+            grep -iE 'error:|CMake Error|Error at|fatal:|No rule to make target|not found|undefined reference|command not found|failed|does not exist' /tmp/native-build.log \
+              | tail -25 | while IFS= read -r line; do echo "::error::${line}"; done
             exit 1
           fi
 
