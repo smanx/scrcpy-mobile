@@ -119,6 +119,25 @@ jobs:
         if: steps.libs-cache.outputs.cache-hit != 'true'
         run: |
           set -uo pipefail
+          # adb-mobile's make-adb.sh uses $(...) command substitution around
+          # git reset commands, which makes bash execute their stdout as a
+          # command ("Submodule: command not found") and makes clean resets
+          # fail on dirty submodule worktrees. Patch it in place (the script
+          # lives in a submodule we cannot push to) before building.
+          python3 - <<'PYEOF'
+          import pathlib
+          p = pathlib.Path("external/adb-mobile/porting/scripts/make-adb.sh")
+          s = p.read_text()
+          s = s.replace(
+              '$(cd "$SOURCE_ROOT/android-tools" && git checkout . && git submodule update --init --recursive);',
+              '( cd "$SOURCE_ROOT/android-tools" && git checkout -f . && git submodule update --init --recursive --force ) || true;',
+          )
+          s = s.replace(
+              '$(cd "$dep_repo" && git checkout . && git am --abort);',
+              '( cd "$dep_repo" && git checkout -f . && ( git am --abort 2>/dev/null || true ) ) || true;',
+          )
+          p.write_text(s)
+          PYEOF
           if ! make -C porting adb-mobile libsdl ffmpeg scrcpy scrcpy-server 2>&1 | tee /tmp/native-build.log; then
             {
               echo "### Native library build failed (last 120 lines)"
