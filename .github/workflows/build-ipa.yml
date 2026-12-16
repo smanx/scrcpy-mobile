@@ -72,11 +72,14 @@ jobs:
             sudo mkdir -p /opt/homebrew/opt
             sudo ln -sfn "$jdk" /opt/homebrew/opt/openjdk@17
           fi
-          # adb-mobile's Makefile requires exactly protoc 28.3 and installs it
-          # from a formula vendored inside the submodule. Homebrew runners ship
-          # a newer protobuf, so remove it before installing the pinned build.
+          # adb-mobile's Makefile requires exactly protoc 28.3. The vendored
+          # Homebrew formula has no Intel bottle, so on macos-15-intel it builds
+          # protobuf from source (incl. ctest) and can hang for over an hour.
+          # Install the official prebuilt binary instead; it is the same 28.3.
           brew uninstall --ignore-dependencies protobuf 2>/dev/null || true
-          brew install ./external/adb-mobile/porting/protobuf.rb
+          curl -fsSL -o /tmp/protoc.zip \
+              https://github.com/protocolbuffers/protobuf/releases/download/v28.3/protoc-28.3-osx-x86_64.zip
+          sudo unzip -oq /tmp/protoc.zip -d "$(brew --prefix)"
           protoc --version
 
       - name: Verify toolchain
