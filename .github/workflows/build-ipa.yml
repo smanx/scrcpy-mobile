@@ -72,13 +72,17 @@ jobs:
             sudo mkdir -p /opt/homebrew/opt
             sudo ln -sfn "$jdk" /opt/homebrew/opt/openjdk@17
           fi
-          # adb-mobile's Makefile requires exactly protoc 28.3. Install the
-          # official prebuilt universal binary so the install is fast and
-          # architecture-independent; Homebrew may otherwise ship a newer one.
-          brew uninstall --ignore-dependencies protobuf 2>/dev/null || true
+          # adb-mobile's Makefile requires exactly protoc 28.3, and its cmake
+          # needs libprotobuf + protobuf-config.cmake for find_package(Protobuf).
+          # Install Homebrew protobuf for the library/cmake config, then put the
+          # official 28.3 protoc binary first on PATH so the version check and
+          # protobuf_generate_cpp both use 28.3.
+          brew install protobuf || true
           curl -fsSL -o /tmp/protoc.zip \
               https://github.com/protocolbuffers/protobuf/releases/download/v28.3/protoc-28.3-osx-universal_binary.zip
-          sudo unzip -oq /tmp/protoc.zip -d "$(brew --prefix)"
+          rm -rf /tmp/protoc-283 && mkdir -p /tmp/protoc-283
+          unzip -oq /tmp/protoc.zip -d /tmp/protoc-283
+          sudo install -m 755 /tmp/protoc-283/bin/protoc "$(brew --prefix)/bin/protoc"
           protoc --version
 
       - name: Verify toolchain
@@ -159,6 +163,33 @@ jobs:
               '[ -f $PORTING_ROOT/cmake/CMakeLists.zstd.txt ] && cp -av $PORTING_ROOT/cmake/CMakeLists.zstd.txt $cmake_root/../programs/CMakeLists.txt || true;',
           )
           p.write_text(s)
+
+          # android-tools' cmake config does REQUIRED find_package/pkg_check_modules
+          # for many deps (fmt, brotli, lz4, pcre2, libusb, zstd) that are only
+          # used by CLI tools we do not build. We only need libadb, which links
+          # protobuf + Threads. Softening those checks and providing placeholder
+          # imported targets lets configuration succeed. Use bundled fmt too.
+          p = pathlib.Path("external/adb-mobile/porting/scripts/make-adb.sh")
+          s = p.read_text()
+          s = s.replace(
+              '-DCMAKE_BUILD_TYPE=Debug ..;',
+              '-DCMAKE_BUILD_TYPE=Debug -DANDROID_TOOLS_USE_BUNDLED_FMT=ON -DCMAKE_PREFIX_PATH=$(brew --prefix) ..;',
+          )
+          p.write_text(s)
+
+          p = pathlib.Path("external/adb-mobile/android-tools/vendor/CMakeLists.txt")
+          s = p.read_text()
+          # Make non-libadb dependency discovery non-fatal.
+          for token in ['libbrotlicommon', 'libbrotlidec', 'libbrotlienc', 'liblz4',
+                        'libpcre2-8', 'libusb-1.0', 'libzstd', 'libudev']:
+              s = s.replace('pkg_check_modules(%s REQUIRED' % token,
+                            'pkg_check_modules(%s' % token)
+          s = s.replace('find_package(fmt CONFIG REQUIRED)', 'find_package(fmt CONFIG)')
+          # Provide placeholder imported targets so target_link_libraries(adb ...)
+          # resolves even when pkg-config could not find the real packages.
+          placeholders = '''\n# placeholders injected by CI: libadb build does not need these CLI-only deps\nforeach(_pc libbrotlicommon libbrotlidec libbrotlienc liblz4 libpcre2-8 libusb-1.0 libzstd)\n  if(NOT TARGET PkgConfig::${_pc})\n    add_library(PkgConfig::${_pc} INTERFACE IMPORTED)\n  endif()\nendforeach()\nif(NOT TARGET fmt::fmt)\n  add_library(fmt::fmt INTERFACE IMPORTED)\nendif()\n'''
+          s = s.replace('include(CMakeLists.libbase.txt)', placeholders + 'include(CMakeLists.libbase.txt)')
+          p.write_text(s)
           PYEOF
           if ! make -C porting adb-mobile libsdl ffmpeg scrcpy scrcpy-server 2>&1 | tee /tmp/native-build.log; then
             {
@@ -167,10 +198,12 @@ jobs:
               tail -120 /tmp/native-build.log
               echo '```'
             } >> "$GITHUB_STEP_SUMMARY"
-            # Emit the error lines as annotations so they are readable from
-            # the public annotations API without log-download permissions.
-            grep -iE 'error:|CMake Error|Error at|fatal:|No rule to make target|not found|undefined reference|command not found|failed|does not exist' /tmp/native-build.log \
-              | tail -25 | while IFS= read -r line; do echo "::error::${line}"; done
+            # Emit the error lines (with context) as annotations so they are
+            # readable from the public annotations API without log-download
+            # permissions. -A4 captures the "Could NOT find ..." detail that
+            # CMake prints after "CMake Error at ... (message):".
+            grep -A4 -iE 'error:|CMake Error|Error at|fatal:|No rule to make target|not found|undefined reference|command not found|failed|does not exist' /tmp/native-build.log \
+              | tail -60 | while IFS= read -r line; do echo "::error::${line}"; done
             exit 1
           fi
 
