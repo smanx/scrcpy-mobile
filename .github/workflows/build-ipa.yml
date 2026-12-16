@@ -1,0 +1,146 @@
+name: Build IPA (unsigned)
+
+# Runs on every tag push and can also be started manually from the Actions tab.
+# The IPA produced here is UNSIGNED (CODE_SIGNING_ALLOWED=NO). It is suitable
+# for artifact/archives but cannot be installed on a real device as-is; see
+# README "CI IPA build" for how to add signing later.
+
+on:
+  push:
+    tags:
+      - '*'
+  workflow_dispatch:
+    inputs:
+      configuration:
+        description: Xcode configuration to build
+        type: choice
+        default: Debug
+        options:
+          - Debug
+          - Release
+      create_release:
+        description: Attach the IPA to a GitHub Release (automatic for tag pushes)
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-ipa-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CONFIGURATION: ${{ inputs.configuration || 'Debug' }}
+  BUILD_DIR: ${{ github.workspace }}/build/ci
+  # Bump this to force a full native-library rebuild.
+  LIBS_CACHE_VERSION: v1
+
+jobs:
+  build:
+    name: Archive and package unsigned IPA
+    runs-on: macos-15
+    timeout-minutes: 180
+
+    steps:
+      - name: Checkout (recursive submodules)
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Install build tools
+        run: |
+          set -euo pipefail
+          brew install cmake meson ninja pkg-config gas-preprocessor openjdk@17
+          # porting/Makefile hardcodes JAVA_HOME=/opt/homebrew/opt/openjdk@17.
+          # On Intel runners Homebrew lives in /usr/local, so expose the same
+          # path to keep scrcpy-server's build working on both architectures.
+          jdk="$(brew --prefix openjdk@17)"
+          if [ "$jdk" != "/opt/homebrew/opt/openjdk@17" ]; then
+            sudo mkdir -p /opt/homebrew/opt
+            sudo ln -sfn "$jdk" /opt/homebrew/opt/openjdk@17
+          fi
+
+      - name: Verify toolchain
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          cmake --version | head -n 1
+          meson --version
+          ninja --version
+          java -version 2>&1 | head -n 1
+
+      # Native libs are expensive (FFmpeg / SDL3 / scrcpy / adb / scrcpy-server)
+      # and only depend on the submodule pointers + the build scripts, so cache
+      # them between runs.
+      - name: Compute submodule cache key
+        id: submodules
+        run: |
+          set -euo pipefail
+          sha="$(git submodule status | sha256sum | cut -c1-16)"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+      - name: Cache native libraries
+        id: libs-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            porting/libs
+            porting/build
+          key: >-
+            ${{ runner.os }}-scrcpy-libs-${{ env.LIBS_CACHE_VERSION }}-${{ steps.submodules.outputs.sha }}-${{ hashFiles('porting/Makefile', 'porting/scripts/*', 'ios-cmake/ios.toolchain.cmake') }}
+
+      # `make libs` -> `make -C porting` also pulls in a stale `ish` target
+      # with no rule, so call the real targets explicitly. libsdl must run
+      # before scrcpy (it stages the sdl3.pc used by scrcpy's meson setup).
+      - name: Build native libraries
+        if: steps.libs-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          make -C porting adb-mobile libsdl ffmpeg scrcpy scrcpy-server
+
+      - name: Build unsigned IPA
+        env:
+          IPA_NAME: Scrcpy-Remote-${{ github.ref_type == 'tag' && github.ref_name || format('run-{0}', github.run_number) }}
+        run: |
+          set -euo pipefail
+          bash scripts/build-unsigned-ipa.sh
+
+      - name: Write build summary
+        run: |
+          set -euo pipefail
+          {
+            echo "### IPA build complete"
+            echo ""
+            echo "- Configuration: \`${CONFIGURATION}\`"
+            echo "- Ref: \`${GITHUB_REF_NAME}\`"
+            echo ""
+            echo "Artifacts:"
+            for f in "$BUILD_DIR"/ipa/*.ipa "$BUILD_DIR"/*.dSYM.zip; do
+              [ -e "$f" ] || continue
+              echo "- \`${f}\` ($(du -h "$f" | cut -f1))"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Scrcpy-Remote-IPA-${{ github.run_number }}
+          path: |
+            build/ci/ipa/*.ipa
+            build/ci/*.dSYM.zip
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Attach IPA to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/') || inputs.create_release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || format('manual-{0}', github.run_number) }}
+          files: |
+            build/ci/ipa/*.ipa
+            build/ci/*.dSYM.zip
+          generate_release_notes: true
+          fail_on_unmatched_files: true

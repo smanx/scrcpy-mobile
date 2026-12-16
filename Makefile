@@ -12,6 +12,11 @@ libscrcpy:
 debug-ipa:
 	@bash scripts/build-debug-ipa.sh
 
+# Unsigned IPA for CI (archive + manual package, no code signing required)
+.PHONY: ci-ipa
+ci-ipa:
+	@bash scripts/build-unsigned-ipa.sh
+
 # Upload an already-built Debug IPA to the internal OTA service.
 # Pass an explicit path with: make upload-dev-ipa IPA=path/to/App.ipa
 .PHONY: upload-dev-ipa
@@ -32,6 +37,7 @@ help:
 	@echo "  debug-ipa      - archive + export a Debug IPA with full debug symbols"
 	@echo "                   (build/debug/{*.xcarchive,*.ipa,dSYMs/}), then upload"
 	@echo "                   it to dev-ipa.wsen.me"
+	@echo "  ci-ipa         - archive + package an UNSIGNED IPA (used by GitHub Actions)"
 	@echo "  upload-dev-ipa - upload an existing IPA to dev-ipa.wsen.me"
 	@echo "                   (override path with IPA=path/to/App.ipa)"
 	@echo "  upload-appstore- archive Release and upload to App Store Connect /"

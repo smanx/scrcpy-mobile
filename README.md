@@ -94,6 +94,36 @@ make -C porting scrcpy-server
 
 Then, Open `scrcpy-ios/scrcpy-ios.xcodeproj` to Build and Run.
 
+## CI IPA build
+
+[`.github/workflows/build-ipa.yml`](.github/workflows/build-ipa.yml) builds an IPA
+on macOS and runs on:
+
+* every **tag push** (the IPA is also attached to the GitHub Release for that tag);
+* **manual trigger** from the Actions tab (optionally attach it to a Release).
+
+The workflow checks out all submodules, installs the native build tools
+(`cmake`, `meson`, `ninja`, `pkg-config`, `gas-preprocessor`, `openjdk@17`),
+builds the iOS libraries, archives the `Scrcpy Remote` scheme with code signing
+disabled, zips the `.app` into an unsigned IPA, and uploads it as a workflow
+artifact (plus an optional dSYM zip). Native libs are cached between runs; bump
+`LIBS_CACHE_VERSION` in the workflow to force a rebuild.
+
+> ⚠️ The IPA is **unsigned** (`CODE_SIGNING_ALLOWED=NO`), so it cannot be
+> installed on a real iPhone/iPad as-is. `xcodebuild -exportArchive` needs a
+> signing identity, which is why the workflow packages the archive manually.
+> To make it installable, add a signing step (import a certificate/profile from
+> Secrets, or use an App Store Connect API key) and replace the manual zip with
+> `xcodebuild -exportArchive`.
+
+The same build can be run locally with:
+
+```sh
+make ci-ipa                     # CONFIGURATION=Release make ci-ipa to override
+```
+
+Outputs go to `build/ci/`.
+
 ## License
 
 ```
