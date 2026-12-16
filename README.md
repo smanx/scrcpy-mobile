@@ -103,7 +103,8 @@ on macOS and runs on:
 * **manual trigger** from the Actions tab (optionally attach it to a Release).
 
 The workflow checks out all submodules, installs the native build tools
-(`cmake`, `meson`, `ninja`, `pkg-config`, `gas-preprocessor`, `openjdk@17`),
+(`cmake`, `meson`, `ninja`, `pkg-config`, `gas-preprocessor`, `openjdk@17`,
+`fmt`, `googletest`, and the pinned `protobuf` 28.3 required by `adb-mobile`),
 builds the iOS libraries, archives the `Scrcpy Remote` scheme with code signing
 disabled, zips the `.app` into an unsigned IPA, and uploads it as a workflow
 artifact (plus an optional dSYM zip). Native libs are cached between runs; bump

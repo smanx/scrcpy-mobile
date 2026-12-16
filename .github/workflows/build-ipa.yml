@@ -34,7 +34,7 @@ env:
   CONFIGURATION: ${{ inputs.configuration || 'Debug' }}
   BUILD_DIR: ${{ github.workspace }}/build/ci
   # Bump this to force a full native-library rebuild.
-  LIBS_CACHE_VERSION: v1
+  LIBS_CACHE_VERSION: v2
 
 jobs:
   build:
@@ -52,7 +52,8 @@ jobs:
       - name: Install build tools
         run: |
           set -euo pipefail
-          brew install cmake meson ninja pkg-config gas-preprocessor openjdk@17
+          brew install cmake meson ninja pkg-config gas-preprocessor openjdk@17 \
+              fmt googletest
           # porting/Makefile hardcodes JAVA_HOME=/opt/homebrew/opt/openjdk@17.
           # On Intel runners Homebrew lives in /usr/local, so expose the same
           # path to keep scrcpy-server's build working on both architectures.
@@ -61,6 +62,12 @@ jobs:
             sudo mkdir -p /opt/homebrew/opt
             sudo ln -sfn "$jdk" /opt/homebrew/opt/openjdk@17
           fi
+          # adb-mobile's Makefile requires exactly protoc 28.3 and installs it
+          # from a formula vendored inside the submodule. Homebrew runners ship
+          # a newer protobuf, so remove it before installing the pinned build.
+          brew uninstall --ignore-dependencies protobuf 2>/dev/null || true
+          brew install ./external/adb-mobile/porting/protobuf.rb
+          protoc --version
 
       - name: Verify toolchain
         run: |
@@ -70,6 +77,7 @@ jobs:
           cmake --version | head -n 1
           meson --version
           ninja --version
+          protoc --version
           java -version 2>&1 | head -n 1
 
       # Native libs are expensive (FFmpeg / SDL3 / scrcpy / adb / scrcpy-server)
