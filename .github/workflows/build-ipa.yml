@@ -126,6 +126,10 @@ jobs:
               tail -120 /tmp/native-build.log
               echo '```'
             } >> "$GITHUB_STEP_SUMMARY"
+            # Emit the error lines as annotations so they are readable from
+            # the public annotations API without log-download permissions.
+            grep -iE 'error:|fatal:|No rule to make target|not found|undefined reference|command not found|failed' /tmp/native-build.log \
+              | tail -20 | while IFS= read -r line; do echo "::error::${line}"; done
             exit 1
           fi
 
@@ -141,6 +145,8 @@ jobs:
               tail -120 /tmp/ipa-build.log
               echo '```'
             } >> "$GITHUB_STEP_SUMMARY"
+            grep -iE 'error:|fatal:|not found|undefined reference|command not found|failed|No such file' /tmp/ipa-build.log \
+              | tail -20 | while IFS= read -r line; do echo "::error::${line}"; done
             exit 1
           fi
 
