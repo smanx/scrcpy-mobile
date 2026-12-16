@@ -141,6 +141,24 @@ jobs:
               '( cd "$dep_repo" && git checkout -f . && ( git am --abort 2>/dev/null || true ) ) || true;',
           )
           p.write_text(s)
+
+          # make-zstd.sh copies a porting/cmake/CMakeLists.zstd.txt that does
+          # not exist in the repo, so zstd falls back to its upstream config
+          # which builds programs (needs ZLIB/LZMA/LZ4) and find_package(Threads)
+          # -- both fail under iOS cross-compilation. Only libzstd_static is
+          # actually needed, so disable programs/tests/multithreading and make
+          # the stale cp non-fatal.
+          p = pathlib.Path("external/adb-mobile/porting/scripts/make-zstd.sh")
+          s = p.read_text()
+          s = s.replace(
+              '-DDEPLOYMENT_TARGET=$DEPLOYMENT_TARGET;',
+              '-DDEPLOYMENT_TARGET=$DEPLOYMENT_TARGET -DZSTD_BUILD_PROGRAMS=OFF -DZSTD_BUILD_TESTS=OFF -DZSTD_MULTITHREAD_SUPPORT=OFF;',
+          )
+          s = s.replace(
+              'cp -av $PORTING_ROOT/cmake/CMakeLists.zstd.txt $cmake_root/../programs/CMakeLists.txt;',
+              '[ -f $PORTING_ROOT/cmake/CMakeLists.zstd.txt ] && cp -av $PORTING_ROOT/cmake/CMakeLists.zstd.txt $cmake_root/../programs/CMakeLists.txt || true;',
+          )
+          p.write_text(s)
           PYEOF
           if ! make -C porting adb-mobile libsdl ffmpeg scrcpy scrcpy-server 2>&1 | tee /tmp/native-build.log; then
             {
