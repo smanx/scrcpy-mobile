@@ -216,7 +216,7 @@ jobs:
                       if not any(f"openssl/{m}" in l for l in lines)]
               if adds:
                   lines[last + 1:last + 1] = adds
-                  path.write_text("\n".join(lines) + "\n")
+                  path.write_text("\\n".join(lines) + "\\n")
           # ERR_print_errors_fp is an OpenSSL API absent from BoringSSL;
           # it is only a debug print on key-load failure, so make it a no-op.
           auth = root / "client/auth.cpp"
