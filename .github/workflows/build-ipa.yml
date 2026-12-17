@@ -181,20 +181,10 @@ jobs:
           # imported targets lets configuration succeed. Use bundled fmt too.
           p = pathlib.Path("external/adb-mobile/porting/scripts/make-adb.sh")
           s = p.read_text()
-          # AOSP adb uses bssl::UniquePtr<T> for many BoringSSL types whose
-          # DeleterImpl<T> specializations live in per-module headers that AOSP
-          # included transitively. Force-include all of them so every UniquePtr
-          # instantiation can find its deleter when built via android-tools.
-          force_includes = ("-include openssl/base.h -include openssl/bn.h "
-                            "-include openssl/bio.h -include openssl/pool.h "
-                            "-include openssl/rsa.h -include openssl/evp.h "
-                            "-include openssl/x509.h -include openssl/ssl.h "
-                            "-include openssl/curve25519.h")
           s = s.replace(
               '-DCMAKE_BUILD_TYPE=Debug ..;',
               '-DCMAKE_BUILD_TYPE=Debug -DANDROID_TOOLS_USE_BUNDLED_FMT=ON '
-              '-DCMAKE_PREFIX_PATH=$(brew --prefix) '
-              '-DCMAKE_CXX_FLAGS="' + force_includes + '" ..;',
+              '-DCMAKE_PREFIX_PATH=$(brew --prefix) ..;',
           )
           # After cmake (which re-applies git patches and can reset sources),
           # rewrite adb's custom LOG severities to INFO so Homebrew Abseil 2026
@@ -207,24 +197,29 @@ jobs:
           for f in $(find "$SOURCE_ROOT/android-tools/vendor/adb" -name '*.cpp' -o -name '*.h' -o -name '*.cc'); do
             perl -pi -e 's/(?<!V)LOG\\((DEBUG|VERBOSE|STATELESS|USB|MDNS|TRANSPORT|RWX|SERVICES|ADB)\\)/LOG(INFO)/g' "$f"
           done
-          # bssl::UniquePtr<EVP_PKEY> needs both the bssl namespace (base.h) and
-          # the EVP_PKEY DeleterImpl specialization (evp.h). AOSP supplied these
-          # transitively; add explicit includes after cmake resets the sources.
+          # AOSP adb uses bssl::UniquePtr<T>, whose DeleterImpl<T> specializations
+          # live in per-module BoringSSL headers that AOSP included transitively.
+          # Add every needed openssl header to each source that uses UniquePtr.
           python3 - "$SOURCE_ROOT/android-tools/vendor/adb" <<'PYEOF2'
-          import pathlib, sys
+          import pathlib, sys, re
           root = pathlib.Path(sys.argv[1])
-          need = {
-              root / "adb_auth.h": ["base.h", "evp.h"],
-              root / "crypto/include/adb/crypto/key.h": ["base.h", "evp.h"],
+          type_to_header = {
+              "BIGNUM": "bn.h", "BIO": "bio.h", "CRYPTO_BUFFER": "pool.h",
+              "EVP_PKEY": "evp.h", "RSA": "rsa.h", "SPAKE2_CTX": "curve25519.h",
+              "SSL": "ssl.h", "SSL_CTX": "ssl.h", "X509": "x509.h", "X509_NAME": "x509.h",
           }
-          for path, mods in need.items():
-              if not path.is_file():
+          for path in root.rglob("*"):
+              if path.suffix not in (".cpp", ".h", ".cc") or not path.is_file():
                   continue
-              lines = path.read_text().splitlines()
-              # put includes right after the last existing #include line
+              text = path.read_text()
+              types = set(re.findall(r"UniquePtr<([A-Za-z0-9_]+)>", text))
+              if not types:
+                  continue
+              headers = {"base.h"} | {type_to_header[t] for t in types if t in type_to_header}
+              lines = text.splitlines()
               last = max((i for i, l in enumerate(lines) if l.strip().startswith("#include")), default=0)
-              adds = [f"#include <openssl/{m}>" for m in mods
-                      if not any(f"openssl/{m}" in l for l in lines)]
+              adds = [f"#include <openssl/{h}>" for h in sorted(headers)
+                      if not any(f"openssl/{h}" in l for l in lines)]
               if adds:
                   lines[last + 1:last + 1] = adds
                   path.write_text("\\n".join(lines) + "\\n")
