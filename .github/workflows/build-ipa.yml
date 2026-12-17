@@ -190,6 +190,27 @@ jobs:
           placeholders = '''\n# placeholders injected by CI: libadb build does not need these CLI-only deps\nforeach(_pc libbrotlicommon libbrotlidec libbrotlienc liblz4 libpcre2-8 libusb-1.0 libzstd)\n  if(NOT TARGET PkgConfig::${_pc})\n    add_library(PkgConfig::${_pc} INTERFACE IMPORTED)\n  endif()\nendforeach()\nif(NOT TARGET fmt::fmt)\n  add_library(fmt::fmt INTERFACE IMPORTED)\nendif()\n'''
           s = s.replace('include(CMakeLists.libbase.txt)', placeholders + 'include(CMakeLists.libbase.txt)')
           p.write_text(s)
+
+          # AOSP adb 35 uses custom log severities (VERBOSE/USB/MDNS/DEBUG/...)
+          # defined by its vendored logging.h against an older Abseil. Homebrew's
+          # Abseil 2026 rewrote LOG() and no longer accepts them, causing
+          # "use of undeclared identifier" errors. Map every custom severity to
+          # the standard INFO level so the sources compile with new Abseil.
+          import re
+          adb_root = pathlib.Path("external/adb-mobile/android-tools/vendor/adb")
+          custom = ["STATELESS", "VERBOSE", "USB", "MDNS", "DEBUG", "TRANSPORT",
+                    "RWX", "SERVICES", "ADB", "TRACE_TAG", "TAG"]
+          for src in adb_root.rglob("*"):
+              if src.suffix in (".cpp", ".h", ".cc") and src.is_file():
+                  try:
+                      text = src.read_text()
+                  except Exception:
+                      continue
+                  new = text
+                  for sev in custom:
+                      new = new.replace("LOG(%s)" % sev, "LOG(INFO)")
+                  if new != text:
+                      src.write_text(new)
           PYEOF
           if ! make -C porting adb-mobile libsdl ffmpeg scrcpy scrcpy-server 2>&1 | tee /tmp/native-build.log; then
             {
