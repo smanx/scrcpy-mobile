@@ -189,11 +189,12 @@ jobs:
           # rewrite adb's custom LOG severities to INFO so Homebrew Abseil 2026
           # accepts them. VLOG/D macros expand to LOG(DEBUG)/LOG(VERBOSE).
           log_fix = '''
-          # BEGIN CI: normalize log severities for new Abseil
+          # BEGIN CI: normalize log severities for new Abseil.
+          # Use a negative lookbehind so VLOG(...) call sites (whose argument
+          # is a trace TAG, not a severity) are left untouched; only real
+          # LOG(...) calls and the VLOG macro body LOG(DEBUG) are rewritten.
           for f in $(find "$SOURCE_ROOT/android-tools/vendor/adb" -name '*.cpp' -o -name '*.h' -o -name '*.cc'); do
-            for sev in STATELESS VERBOSE USB MDNS DEBUG TRANSPORT RWX SERVICES ADB TRACE_TAG TAG; do
-              sed -i "" "s/LOG($sev)/LOG(INFO)/g" "$f"
-            done
+            perl -pi -e 's/(?<!V)LOG\\((DEBUG|VERBOSE|STATELESS|USB|MDNS|TRANSPORT|RWX|SERVICES|ADB)\\)/LOG(INFO)/g' "$f"
           done
           # END CI
           '''
