@@ -181,9 +181,20 @@ jobs:
           # imported targets lets configuration succeed. Use bundled fmt too.
           p = pathlib.Path("external/adb-mobile/porting/scripts/make-adb.sh")
           s = p.read_text()
+          # AOSP adb uses bssl::UniquePtr<T> for many BoringSSL types whose
+          # DeleterImpl<T> specializations live in per-module headers that AOSP
+          # included transitively. Force-include all of them so every UniquePtr
+          # instantiation can find its deleter when built via android-tools.
+          force_includes = ("-include openssl/base.h -include openssl/bn.h "
+                            "-include openssl/bio.h -include openssl/pool.h "
+                            "-include openssl/rsa.h -include openssl/evp.h "
+                            "-include openssl/x509.h -include openssl/ssl.h "
+                            "-include openssl/curve25519.h")
           s = s.replace(
               '-DCMAKE_BUILD_TYPE=Debug ..;',
-              '-DCMAKE_BUILD_TYPE=Debug -DANDROID_TOOLS_USE_BUNDLED_FMT=ON -DCMAKE_PREFIX_PATH=$(brew --prefix) ..;',
+              '-DCMAKE_BUILD_TYPE=Debug -DANDROID_TOOLS_USE_BUNDLED_FMT=ON '
+              '-DCMAKE_PREFIX_PATH=$(brew --prefix) '
+              '-DCMAKE_CXX_FLAGS="' + force_includes + '" ..;',
           )
           # After cmake (which re-applies git patches and can reset sources),
           # rewrite adb's custom LOG severities to INFO so Homebrew Abseil 2026
