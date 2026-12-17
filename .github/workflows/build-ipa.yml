@@ -196,12 +196,28 @@ jobs:
           for f in $(find "$SOURCE_ROOT/android-tools/vendor/adb" -name '*.cpp' -o -name '*.h' -o -name '*.cc'); do
             perl -pi -e 's/(?<!V)LOG\\((DEBUG|VERBOSE|STATELESS|USB|MDNS|TRANSPORT|RWX|SERVICES|ADB)\\)/LOG(INFO)/g' "$f"
           done
-          # bssl::UniquePtr (BoringSSL) is used without including openssl/base.h
-          # in these headers; AOSP's build supplied it transitively. Add it.
-          perl -pi -e 's{#include <openssl/rsa.h>}{#include <openssl/rsa.h>\\n#include <openssl/base.h>}' \\
-            "$SOURCE_ROOT/android-tools/vendor/adb/adb_auth.h"
-          perl -pi -e 's{#include <openssl/evp.h>}{#include <openssl/evp.h>\\n#include <openssl/base.h>}' \\
-            "$SOURCE_ROOT/android-tools/vendor/adb/crypto/include/adb/crypto/key.h"
+          # bssl::UniquePtr<EVP_PKEY> needs both the bssl namespace (base.h) and
+          # the EVP_PKEY DeleterImpl specialization (evp.h). AOSP supplied these
+          # transitively; add explicit includes after cmake resets the sources.
+          python3 - "$SOURCE_ROOT/android-tools/vendor/adb" <<'PYEOF2'
+          import pathlib, sys
+          root = pathlib.Path(sys.argv[1])
+          need = {
+              root / "adb_auth.h": ["base.h", "evp.h"],
+              root / "crypto/include/adb/crypto/key.h": ["base.h", "evp.h"],
+          }
+          for path, mods in need.items():
+              if not path.is_file():
+                  continue
+              lines = path.read_text().splitlines()
+              # put includes right after the last existing #include line
+              last = max((i for i, l in enumerate(lines) if l.strip().startswith("#include")), default=0)
+              adds = [f"#include <openssl/{m}>" for m in mods
+                      if not any(f"openssl/{m}" in l for l in lines)]
+              if adds:
+                  lines[last + 1:last + 1] = adds
+                  path.write_text("\n".join(lines) + "\n")
+          PYEOF2
           # END CI
           '''
           s = s.replace('make -j16 libadb', log_fix + '\nmake -j16 libadb')
