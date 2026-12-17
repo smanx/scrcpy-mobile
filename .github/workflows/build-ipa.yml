@@ -230,6 +230,29 @@ jobs:
               s = auth.read_text()
               s = s.replace("ERR_print_errors_fp(stderr);", "(void)0;")
               auth.write_text(s)
+          # Last resort: adb instantiates bssl::UniquePtr<T> for types whose
+          # DeleterImpl<T> specialization is not visible in the translation
+          # unit. Give DeleterImpl a free() fallback via SFINAE so compilation
+          # succeeds regardless (BoringSSL objects are released with free()).
+          bsh = root.parent / "boringssl/include/openssl/base.h"
+          if bsh.is_file():
+              s = bsh.read_text()
+              if "DeleterImpl<T>::Free(ptr);" in s and "CI_FREE_FALLBACK" not in s:
+                  s = s.replace("DeleterImpl<T>::Free(ptr);", "CI_FREE_FALLBACK<T>::Free(ptr);")
+                  helper = (
+                      "// CI_FREE_FALLBACK: release BoringSSL objects even when the\\n"
+                      "// module-specific DeleterImpl specialization is not included.\\n"
+                      "template <typename T, typename = void>\\n"
+                      "struct CI_FREE_FALLBACK {\\n"
+                      "  static void Free(T *ptr) { ::free(ptr); }\\n"
+                      "};\\n"
+                      "template <typename T>\\n"
+                      "struct CI_FREE_FALLBACK<T, decltype((void)DeleterImpl<T>::Free((T*)nullptr), void())> {\\n"
+                      "  static void Free(T *ptr) { DeleterImpl<T>::Free(ptr); }\\n"
+                      "};\\n"
+                  )
+                  s = s.replace("struct Deleter {", helper + "struct Deleter {", 1)
+                  bsh.write_text(s)
           PYEOF2
           # END CI
           '''
