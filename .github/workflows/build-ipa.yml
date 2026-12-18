@@ -1,5 +1,7 @@
 name: Build IPA (unsigned)
 
+# CI build hardening: patched adb-mobile's vendored build scripts in-job so the
+# iOS native libraries compile with current CMake/Homebrew/BoringSSL tooling.
 # Runs on every tag push and can also be started manually from the Actions tab.
 # The IPA produced here is UNSIGNED (CODE_SIGNING_ALLOWED=NO). It is suitable
 # for artifact/archives but cannot be installed on a real device as-is; see
